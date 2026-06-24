@@ -1,0 +1,45 @@
+# ============================================================
+# Alertmanager Configuration — Route tất cả alerts qua Telegram
+# ============================================================
+# Receiver chính: telegram-bridge container (FastAPI service)
+# Bridge nhận webhook → format → gọi Telegram Bot API
+# ============================================================
+
+global:
+  resolve_timeout: 5m
+
+# Route tree: alert đi đâu
+route:
+  group_by: ['alertname', 'team']
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+  receiver: 'telegram'      # default → Telegram
+
+  routes:
+    # Critical alerts → ngắn interval (repeat sau 30 phút)
+    - match:
+        severity: critical
+      receiver: 'telegram'
+      repeat_interval: 30m
+      continue: true        # cũng gửi tới default
+
+    # Warning chỉ gửi 1 lần / 4h
+    - match:
+        severity: warning
+      receiver: 'telegram'
+
+# Receivers
+receivers:
+  - name: 'telegram'
+    webhook_configs:
+      - url: 'http://telegram-bridge:8080/alert'
+        send_resolved: true   # gửi cả khi resolve
+
+# Inhibit rules
+inhibit_rules:
+  - source_match:
+      severity: 'critical'
+    target_match:
+      severity: 'warning'
+    equal: ['alertname', 'team']

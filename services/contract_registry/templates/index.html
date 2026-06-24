@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Contracts — ShopVN{% endblock %}
+{% block content %}
+<h2>Active contracts ({{ contracts|length }})</h2>
+<p class="meta">Single source of truth cho mọi data entity. Edit YAML trong contracts/ folder.</p>
+
+{% for c in contracts %}
+<a class="card" href="/contracts/{{ c.name }}">
+  <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+    <div>
+      <h3 style="margin-top: 0;">{{ c.name }} <span class="badge">v{{ c.version }}</span></h3>
+      <p class="meta">Owner: <strong>{{ c.owner }}</strong></p>
+      {% if c.description %}<p>{{ c.description[:200] }}</p>{% endif %}
+    </div>
+    <div style="text-align: right;">
+      <div class="meta">{{ c.producer.system }}://{{ c.producer.database }}.{{ c.producer.table }}</div>
+      <div class="meta">{{ c.fields|length }} fields, {{ c.consumers|length }} consumers</div>
+    </div>
+  </div>
+  <div style="margin-top: 0.5rem;">
+    {% for tag in c.tags %}<span class="badge">{{ tag }}</span>{% endfor %}
+  </div>
+</a>
+{% endfor %}
+
+<div class="card" style="margin-top: 2rem; background: #0d2818;">
+  <h3 style="margin-top: 0;">🛠 CLI commands</h3>
+  <code>make contracts-validate</code> — Validate tất cả YAML <br>
+  <code>make contracts-generate</code> — Generate Avro + dbt sources + GE <br>
+  <code>make contracts-publish</code>  — Register lên Schema Registry
+</div>
+{% endblock %}

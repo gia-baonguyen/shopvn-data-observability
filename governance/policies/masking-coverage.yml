@@ -1,0 +1,29 @@
+apiVersion: shopvn-gov/v1
+kind: Policy
+metadata:
+  name: masking-coverage
+  description: |
+    Mọi PII column trong contract phải có masking_policy != "none" trừ khi
+    được giải thích trong field semantic.
+
+severity: warn
+applies_to: contracts
+enabled: true
+
+rule:
+  type: field_attribute_required
+  source: contracts/*.contract.yml
+  for_each_field_with:
+    classification: [confidential, restricted]
+  require_field: masking_policy
+  require_not_value: none
+
+violation_message: |
+  Field `{table}.{column}` có classification={classification} nhưng
+  masking_policy='none'. Mọi PII column nên có masking policy explicit.
+
+remediation: |
+  Cập nhật contracts/{table}.contract.yml:
+    - name: {column}
+      classification: {classification}
+      masking_policy: partial    # hoặc 'hash' / 'full'

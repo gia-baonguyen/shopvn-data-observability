@@ -1,0 +1,28 @@
+apiVersion: shopvn-gov/v1
+kind: Policy
+metadata:
+  name: audit-required
+  description: |
+    Mọi table có column confidential hoặc restricted PHẢI có audit trigger
+    log mọi write vào audit.access_log. Bắt buộc theo BVDLCN Art. 30.
+
+severity: error
+applies_to: postgres_warehouse
+enabled: true
+
+rule:
+  type: audit_coverage
+  source: pii_columns_registry     # check audit.pii_columns_registry
+  target: postgres.triggers        # check pg_trigger
+  requirement: |
+    Mỗi (schema, table) có PII columns phải có ít nhất 1 trigger
+    AFTER INSERT/UPDATE/DELETE attached.
+
+violation_message: |
+  Table `{schema}.{table}` có PII columns ({pii_columns}) nhưng KHÔNG có
+  audit trigger. Mọi write sẽ không được log → vi phạm record-keeping.
+
+remediation: |
+  CREATE TRIGGER trg_audit_{table}_write
+      AFTER INSERT OR UPDATE OR DELETE ON {schema}.{table}
+      FOR EACH ROW EXECUTE FUNCTION audit.log_pii_write();

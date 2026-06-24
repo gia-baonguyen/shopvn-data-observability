@@ -1,0 +1,33 @@
+apiVersion: shopvn-gov/v1
+kind: Policy
+metadata:
+  name: no-pii-in-marts
+  description: |
+    PII columns (confidential/restricted) không được xuất hiện trong
+    dbt marts mà không có masking. Marts dùng để BI/dashboard share rộng,
+    không thể chứa PII raw.
+
+severity: error
+applies_to: dbt_marts
+enabled: true
+
+rule:
+  type: forbidden_columns
+  source: contracts                # check contracts để xác định column nào là PII
+  target_pattern: dbt/models/marts/*.sql
+  forbid_classifications:          # nếu thấy column với classification này trong marts
+    - confidential
+    - restricted
+  unless:
+    - column_in_select_starts_with: ["md5(", "regexp_replace(", "substring("]
+    - column_aliased_to_masked: true
+    - via_masked_view: true        # cho phép nếu reference staging.users_masked
+
+violation_message: |
+  PII column `{column}` (classification: {classification}) được reference trực tiếp
+  trong {target}. Phải dùng masked view (staging.{table}_masked) hoặc explicit masking.
+
+remediation: |
+  1. Đổi FROM raw.raw_{table} → staging.{table}_masked
+  2. Hoặc wrap column: MD5({column}) AS {column}_hash
+  3. Nếu cần plain text, requires_approval: [dpo]

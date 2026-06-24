@@ -1,0 +1,74 @@
+{
+  "type": "record",
+  "name": "ShopVNEvent",
+  "namespace": "vn.shopvn.events",
+  "doc": "Clickstream event from ShopVN apps. Schema enforced by Confluent Schema Registry.",
+  "fields": [
+    {
+      "name": "event_id",
+      "type": "string",
+      "doc": "UUID v4 — unique per event"
+    },
+    {
+      "name": "event_type",
+      "type": {
+        "type": "enum",
+        "name": "EventType",
+        "symbols": [
+          "page_view",
+          "product_view",
+          "add_to_cart",
+          "remove_from_cart",
+          "checkout_start",
+          "purchase",
+          "search",
+          "login",
+          "logout",
+          "signup"
+        ]
+      },
+      "doc": "Enum — Schema Registry sẽ REJECT nếu Producer gửi value khác"
+    },
+    {
+      "name": "user_id",
+      "type": ["null", "long"],
+      "default": null
+    },
+    {
+      "name": "session_id",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "page_url",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "product_id",
+      "type": ["null", "int"],
+      "default": null
+    },
+    {
+      "name": "properties",
+      "type": ["null", {"type": "map", "values": "string"}],
+      "default": null,
+      "doc": "Free-form key-value, all values as string"
+    },
+    {
+      "name": "user_agent",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "ip_address",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "event_time",
+      "type": "string",
+      "doc": "ISO-8601 timestamp"
+    }
+  ]
+}

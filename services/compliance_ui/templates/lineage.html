@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% set active = "lineage" %}
+{% block title %}Lineage · ShopVN Compliance{% endblock %}
+
+{% block content %}
+<h2>Data Lineage</h2>
+
+<form method="get" action="/lineage" style="margin: 16px 0;">
+  <label>Table:
+    <input name="table" value="{{ table }}"
+           style="padding: 6px 12px; background: #161b22; border: 1px solid #30363d;
+                  color: #c9d1d9; border-radius: 4px; min-width: 300px;" />
+  </label>
+  <button type="submit" style="padding: 6px 14px; background: #1f6feb; color: white;
+                                 border: none; border-radius: 4px; cursor: pointer;">
+    Tìm
+  </button>
+  <span style="color: #8b949e; font-size: 12px; margin-left: 16px;">
+    Vd: <code>raw_users</code>, <code>stg_orders</code>, <code>dim_users</code>,
+    <code>mysql:shopvn_app.users</code>
+  </span>
+</form>
+
+{% if error %}
+<div class="card" style="border-color: #f85149;">
+  <strong style="color: #f85149;">⚠️ Error:</strong> {{ error }}
+</div>
+{% endif %}
+
+<div class="card">
+  <h3 style="margin-top: 0;">📍 Target Dataset</h3>
+  <p>
+    <code>{{ namespace }}:{{ name }}</code>
+  </p>
+  <p style="font-size: 12px; color: #8b949e;">
+    <a href="{{ marquez_url }}/lineage/dataset/{{ namespace }}/{{ name|urlencode }}"
+       target="_blank" style="color: #58a6ff;">
+      🔗 Mở visual graph trong Marquez UI
+    </a>
+  </p>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <h3 style="margin-top: 0;">⬅️ Upstream ({{ upstream|length }})</h3>
+    {% if upstream %}
+    <table>
+      <thead><tr><th>Source</th></tr></thead>
+      <tbody>
+        {% for u in upstream %}
+        {% set parts = u.split(":", 2) %}
+        <tr>
+          <td>
+            <span class="badge {{ 'confidential' if 'mysql' in u or 'postgres' in u else 'internal' }}">
+              {{ parts[0] if parts|length > 0 else '?' }}
+            </span>
+            <code>{{ parts[-1] }}</code>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p style="color: #8b949e;">Không có upstream (root dataset)</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top: 0;">➡️ Downstream ({{ downstream|length }})</h3>
+    {% if downstream %}
+    <table>
+      <thead><tr><th>Target</th></tr></thead>
+      <tbody>
+        {% for d in downstream %}
+        {% set parts = d.split(":", 2) %}
+        <tr>
+          <td>
+            <span class="badge {{ 'confidential' if 'mysql' in d or 'postgres' in d else 'internal' }}">
+              {{ parts[0] if parts|length > 0 else '?' }}
+            </span>
+            <code>{{ parts[-1] }}</code>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p style="color: #8b949e;">Không có downstream (terminal mart)</p>
+    {% endif %}
+  </div>
+</div>
+
+<h3>📚 Common datasets</h3>
+<table>
+  <thead><tr><th>Dataset</th><th>Layer</th></tr></thead>
+  <tbody>
+    {% for t in ['raw_users', 'raw_products', 'raw_orders'] %}
+    <tr><td><a href="/lineage?table={{ t }}" style="color: #58a6ff;">{{ t }}</a></td><td>raw (CDC sink)</td></tr>
+    {% endfor %}
+    {% for t in ['stg_users', 'stg_products', 'stg_orders'] %}
+    <tr><td><a href="/lineage?table={{ t }}" style="color: #58a6ff;">{{ t }}</a></td><td>staging</td></tr>
+    {% endfor %}
+    {% for t in ['dim_users', 'fct_orders', 'fct_revenue'] %}
+    <tr><td><a href="/lineage?table={{ t }}" style="color: #58a6ff;">{{ t }}</a></td><td>marts</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

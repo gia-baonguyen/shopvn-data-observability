@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% set active = "audit" %}
+{% block title %}Access Audit · ShopVN Compliance{% endblock %}
+
+{% block content %}
+<h2>PII Access Audit Log</h2>
+<p>Recent {{ accesses|length }} accesses tới confidential/restricted data.</p>
+
+<table>
+  <thead><tr>
+    <th>Time</th><th>User</th><th>Table</th><th>Op</th>
+    <th>PII Columns</th><th>Rows</th><th>Class</th><th>Query</th>
+  </tr></thead>
+  <tbody>
+    {% for a in accesses %}
+    <tr>
+      <td>{{ a.event_time.strftime("%Y-%m-%d %H:%M:%S") }}</td>
+      <td><code>{{ a.db_user }}</code></td>
+      <td>{{ a.table_fq }}</td>
+      <td>{{ a.operation }}</td>
+      <td>{{ ", ".join(a.pii_columns or []) }}</td>
+      <td>{{ a.row_count }}</td>
+      <td><span class="badge {{ a.classification }}">{{ a.classification }}</span></td>
+      <td><code style="font-size: 11px;">{{ a.query_preview }}</code></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

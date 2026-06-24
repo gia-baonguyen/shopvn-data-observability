@@ -1,0 +1,27 @@
+# ============================================================
+# Auto-provision Prometheus datasource trong Grafana
+# ============================================================
+
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus           # ← UID cố định để dashboard JSON tham chiếu
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: true
+
+  - name: PostgreSQL-Warehouse
+    uid: postgres-warehouse
+    type: postgres
+    url: postgres:5432
+    user: postgres
+    secureJsonData:
+      password: postgres
+    jsonData:
+      database: warehouse
+      sslmode: disable
+      postgresVersion: 1500
+    editable: true

@@ -1,0 +1,669 @@
+# ============================================================
+# Docker Compose: Data Observability & Quality Platform
+# ============================================================
+# Chạy toàn bộ stack bằng 1 lệnh:
+#   docker compose up -d
+#
+# Services:
+#   - postgres         : Warehouse + metadata DB
+#   - airflow-init     : Khởi tạo Airflow DB (chạy 1 lần)
+#   - airflow-webserver: UI Airflow (http://localhost:8080)
+#   - airflow-scheduler: Background scheduler
+#   - dbt              : Container chạy dbt (on-demand)
+#   - marquez          : Lineage server (http://localhost:3000)
+#   - marquez-web      : Lineage UI (http://localhost:3001)
+#   - prometheus       : Metrics DB (http://localhost:9090)
+#   - grafana          : Dashboards (http://localhost:3030)
+#   - alertmanager     : Alert routing (http://localhost:9093)
+# ============================================================
+
+x-airflow-common: &airflow-common
+  image: apache/airflow:2.8.1-python3.11
+  environment:
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres:5432/airflow
+    AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'true'
+    AIRFLOW__WEBSERVER__EXPOSE_CONFIG: 'true'
+    AIRFLOW__API__AUTH_BACKENDS: 'airflow.api.auth.backend.basic_auth'
+    # OpenLineage config: tự động emit lineage events
+    AIRFLOW__OPENLINEAGE__TRANSPORT: '{"type": "http", "url": "http://marquez:5000", "endpoint": "api/v1/lineage"}'
+    AIRFLOW__OPENLINEAGE__NAMESPACE: 'shopvn-airflow'
+    # Connection tới warehouse DB (dùng trong DAGs qua PostgresHook(conn_id='warehouse'))
+    AIRFLOW_CONN_WAREHOUSE: 'postgresql://postgres:postgres@postgres:5432/warehouse'
+    _PIP_ADDITIONAL_REQUIREMENTS: >-
+      apache-airflow-providers-postgres==5.10.0
+      apache-airflow-providers-openlineage==1.4.0
+      apache-airflow-providers-mysql==5.5.4
+      great-expectations==0.18.8
+      faker==22.0.0
+      pandas==2.1.4
+      psycopg2-binary==2.9.9
+      dbt-postgres==1.7.4
+      kafka-python==2.0.2
+      requests==2.31.0
+      confluent-kafka[avro,schemaregistry]==2.3.0
+      fastavro==1.9.4
+      pymysql==1.1.0
+      cryptography==41.0.7
+  volumes:
+    - ./airflow/dags:/opt/airflow/dags
+    - ./airflow/logs:/opt/airflow/logs
+    - ./airflow/plugins:/opt/airflow/plugins
+    - ./airflow/config:/opt/airflow/config
+    - ./data_generator:/opt/airflow/data_generator
+    - ./great_expectations:/opt/airflow/great_expectations
+    - ./dbt:/opt/airflow/dbt
+    - ./contracts:/opt/airflow/contracts
+    - ./tools:/opt/airflow/tools
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  # ===========================================================
+  # 1. PostgreSQL — Warehouse + metadata for Airflow/Marquez
+  # ===========================================================
+  postgres:
+    image: postgres:15
+    container_name: shopvn-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_MULTIPLE_DATABASES: airflow,warehouse,marquez
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 10s
+      retries: 5
+    restart: unless-stopped
+
+  # ===========================================================
+  # 2. Airflow — Orchestrator
+  # ===========================================================
+  airflow-init:
+    <<: *airflow-common
+    container_name: shopvn-airflow-init
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        airflow db migrate
+        airflow users create \
+          --username admin \
+          --password admin \
+          --firstname Admin \
+          --lastname User \
+          --role Admin \
+          --email admin@shopvn.local || true
+    restart: "no"
+
+  airflow-webserver:
+    <<: *airflow-common
+    container_name: shopvn-airflow-web
+    command: webserver
+    ports:
+      - "8082:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 30s
+      retries: 5
+    restart: unless-stopped
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    container_name: shopvn-airflow-scheduler
+    command: scheduler
+    restart: unless-stopped
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+
+  # ===========================================================
+  # 3. dbt — Transformation (chạy on-demand qua Airflow)
+  # ===========================================================
+  dbt:
+    image: ghcr.io/dbt-labs/dbt-postgres:1.7.4
+    container_name: shopvn-dbt
+    volumes:
+      - ./dbt:/usr/app/dbt
+    working_dir: /usr/app/dbt
+    environment:
+      DBT_PROFILES_DIR: /usr/app/dbt
+    # Container chạy chờ - Airflow exec lệnh vào
+    entrypoint: ["tail", "-f", "/dev/null"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ===========================================================
+  # 4. Marquez — Lineage backend + UI
+  # ===========================================================
+  marquez:
+    image: marquezproject/marquez:0.45.0
+    container_name: shopvn-marquez
+    ports:
+      - "5000:5000"
+      - "5001:5001"  # admin
+    environment:
+      MARQUEZ_DB_HOST: postgres
+      MARQUEZ_DB_PORT: 5432
+      MARQUEZ_DB_USER: postgres
+      MARQUEZ_DB_PASSWORD: postgres
+      MARQUEZ_DB_NAME: marquez
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  marquez-web:
+    image: marquezproject/marquez-web:0.45.0
+    container_name: shopvn-marquez-web
+    ports:
+      - "3000:3000"
+    environment:
+      MARQUEZ_HOST: marquez
+      MARQUEZ_PORT: 5000
+    depends_on:
+      - marquez
+    restart: unless-stopped
+
+  # ===========================================================
+  # 5. Prometheus — Metrics database
+  # ===========================================================
+  prometheus:
+    image: prom/prometheus:v2.49.1
+    container_name: shopvn-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./monitoring/prometheus/rules.yml:/etc/prometheus/rules.yml
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+    restart: unless-stopped
+
+  # ===========================================================
+  # 6. Grafana — Dashboards
+  # ===========================================================
+  grafana:
+    image: grafana/grafana:10.3.1
+    container_name: shopvn-grafana
+    ports:
+      - "3030:3000"   # 3000 đã dùng cho marquez-web
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+  # ===========================================================
+  # 7. Alertmanager — Alert routing
+  # ===========================================================
+  alertmanager:
+    image: prom/alertmanager:v0.26.0
+    container_name: shopvn-alertmanager
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml
+    restart: unless-stopped
+
+  # ===========================================================
+  # 8. Postgres Exporter — Expose PG metrics cho Prometheus
+  # ===========================================================
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.15.0
+    container_name: shopvn-pg-exporter
+    environment:
+      DATA_SOURCE_NAME: "postgresql://postgres:postgres@postgres:5432/warehouse?sslmode=disable"
+    ports:
+      - "9187:9187"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ===========================================================
+  # 9. Kafka (KRaft mode — không cần Zookeeper)
+  # ===========================================================
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: shopvn-kafka
+    hostname: kafka
+    ports:
+      - "9092:9092"     # external listener (host machine)
+      - "9094:9094"     # internal listener (giữa containers)
+    environment:
+      # KRaft mode — single broker + controller
+      CLUSTER_ID: 'MkU3OEVBNTcwNTJENDM2Qk'    # base64 UUID cố định
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: 'broker,controller'
+      KAFKA_CONTROLLER_QUORUM_VOTERS: '1@kafka:9093'
+      KAFKA_LISTENERS: 'PLAINTEXT://kafka:9094,CONTROLLER://kafka:9093,EXTERNAL://0.0.0.0:9092'
+      KAFKA_ADVERTISED_LISTENERS: 'PLAINTEXT://kafka:9094,EXTERNAL://localhost:9092'
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: 'CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT'
+      KAFKA_CONTROLLER_LISTENER_NAMES: 'CONTROLLER'
+      KAFKA_INTER_BROKER_LISTENER_NAME: 'PLAINTEXT'
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_DIRS: '/var/lib/kafka/data'
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "kafka-topics", "--bootstrap-server", "kafka:9094", "--list"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    restart: unless-stopped
+
+  # ===========================================================
+  # 10. Kafka init — Tạo topics khi Kafka ready
+  # ===========================================================
+  kafka-init:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: shopvn-kafka-init
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        echo "Creating topics..."
+        kafka-topics --bootstrap-server kafka:9094 --create --if-not-exists \
+            --topic shopvn.events --partitions 3 --replication-factor 1
+        kafka-topics --bootstrap-server kafka:9094 --create --if-not-exists \
+            --topic shopvn.events.dlq --partitions 1 --replication-factor 1
+        echo "Topics:"
+        kafka-topics --bootstrap-server kafka:9094 --list
+    restart: "no"
+
+  # ===========================================================
+  # 10b. Confluent Schema Registry (Level 4 — Producer-side validation)
+  # ===========================================================
+  # Schema Registry enforce Avro schema khi Producer publish.
+  # Bad events → reject NGAY tại Producer, KHÔNG vào Kafka.
+  # ===========================================================
+  schema-registry:
+    image: confluentinc/cp-schema-registry:7.5.0
+    container_name: shopvn-schema-registry
+    hostname: schema-registry
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8081:8081"
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: schema-registry
+      SCHEMA_REGISTRY_LISTENERS: 'http://0.0.0.0:8081'
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: 'kafka:9094'
+      SCHEMA_REGISTRY_KAFKASTORE_SECURITY_PROTOCOL: PLAINTEXT
+      SCHEMA_REGISTRY_SCHEMA_COMPATIBILITY_LEVEL: backward
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/subjects"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    restart: unless-stopped
+
+  # ===========================================================
+  # 10c. Schema Registry init — đăng ký Avro schema
+  # ===========================================================
+  schema-init:
+    image: curlimages/curl:8.5.0
+    container_name: shopvn-schema-init
+    depends_on:
+      schema-registry:
+        condition: service_healthy
+    volumes:
+      - ./kafka/schemas:/schemas:ro
+    entrypoint: /bin/sh
+    command:
+      - -c
+      - |
+        echo "Registering Avro schema for shopvn.events-value..."
+        SCHEMA_JSON=$$(cat /schemas/event.avsc | sed ':a;N;$$!ba;s/\n/ /g' | sed 's/"/\\"/g')
+        cat /schemas/register_payload.json > /tmp/payload.json
+        curl -s -X POST -H "Content-Type: application/vnd.schemaregistry.v1+json" \
+            --data @/tmp/payload.json \
+            http://schema-registry:8081/subjects/shopvn.events-value/versions
+        echo ""
+        echo "Schema registered. Current subjects:"
+        curl -s http://schema-registry:8081/subjects
+        echo ""
+    restart: "no"
+
+  # ===========================================================
+  # 10d. MySQL — OLTP source database (mô phỏng app backend)
+  # ===========================================================
+  # binlog-format=ROW + server-id bắt buộc cho Debezium CDC.
+  # Schema có CHECK/FK/NOT NULL — bảo vệ data integrity tại OLTP.
+  # ===========================================================
+  mysql:
+    image: mysql:8.0
+    container_name: shopvn-mysql
+    hostname: mysql
+    command:
+      - --default-authentication-plugin=mysql_native_password
+      - --binlog-format=ROW
+      - --log-bin=mysql-bin
+      - --server-id=184054
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      - --binlog-row-image=FULL
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpass
+      MYSQL_DATABASE: shopvn_app
+      MYSQL_USER: app
+      MYSQL_PASSWORD: app
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-prootpass"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    restart: unless-stopped
+
+  # ===========================================================
+  # 10e. Debezium Connect — CDC streaming MySQL → Kafka
+  # ===========================================================
+  debezium:
+    image: debezium/connect:2.5
+    container_name: shopvn-debezium
+    hostname: debezium
+    depends_on:
+      kafka:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+      schema-registry:
+        condition: service_healthy
+    ports:
+      - "8083:8083"
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9094
+      GROUP_ID: debezium-cluster
+      CONFIG_STORAGE_TOPIC: debezium_connect_configs
+      OFFSET_STORAGE_TOPIC: debezium_connect_offsets
+      STATUS_STORAGE_TOPIC: debezium_connect_status
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      KEY_CONVERTER_SCHEMAS_ENABLE: "false"
+      VALUE_CONVERTER_SCHEMAS_ENABLE: "true"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8083/connectors"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    restart: unless-stopped
+
+  # ===========================================================
+  # 10f. Debezium init — đăng ký MySQL CDC connector
+  # ===========================================================
+  debezium-init:
+    image: curlimages/curl:8.5.0
+    container_name: shopvn-debezium-init
+    depends_on:
+      debezium:
+        condition: service_healthy
+    volumes:
+      - ./debezium/connector-configs:/config:ro
+    entrypoint: /bin/sh
+    command:
+      - -c
+      - |
+        echo "Waiting for Kafka Connect to be ready..."
+        until curl -sf http://debezium:8083/connectors > /dev/null; do sleep 2; done
+        echo "Registering MySQL connector..."
+        curl -s -X DELETE http://debezium:8083/connectors/shopvn-mysql-connector 2>/dev/null || true
+        sleep 2
+        curl -s -X POST -H "Content-Type: application/json" \
+            --data @/config/mysql-connector.json \
+            http://debezium:8083/connectors
+        echo ""
+        echo "Active connectors:"
+        curl -s http://debezium:8083/connectors
+        echo ""
+    restart: "no"
+
+  # ===========================================================
+  # 10g. CDC Lag Exporter — expose Prometheus metrics
+  # ===========================================================
+  # Periodically đo lag giữa MySQL OLTP và PostgreSQL warehouse
+  # → Prometheus scrape /metrics → Grafana visualize
+  # ===========================================================
+  cdc-lag-exporter:
+    build:
+      context: ./monitoring/cdc_lag_exporter
+      dockerfile: Dockerfile
+    container_name: shopvn-cdc-lag-exporter
+    depends_on:
+      mysql:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_USER: app
+      MYSQL_PASSWORD: app
+      MYSQL_DATABASE: shopvn_app
+      PG_HOST: postgres
+      PG_USER: postgres
+      PG_PASSWORD: postgres
+      PG_DATABASE: warehouse
+    ports:
+      - "9188:8080"
+    restart: unless-stopped
+
+  # ===========================================================
+  # 10h. Contract Registry UI — browse Data Contracts
+  # ===========================================================
+  contract-registry:
+    build:
+      context: ./services/contract_registry
+      dockerfile: Dockerfile
+    container_name: shopvn-contract-registry
+    ports:
+      - "8089:8080"
+    volumes:
+      - ./contracts:/app/contracts:ro
+      - ./tools:/app/tools:ro
+      - ./services:/app/services:ro
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_SERVICE_NAME: shopvn-contract-registry
+    restart: unless-stopped
+
+  # ===========================================================
+  # 11. Telegram Bridge — Webhook receiver → Telegram Bot API
+  # ===========================================================
+  # Nhận webhook từ Alertmanager / Airflow → gửi tin nhắn Telegram.
+  # Cần config TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID trong .env
+  # ===========================================================
+  telegram-bridge:
+    build:
+      context: ./monitoring/telegram_bridge
+      dockerfile: Dockerfile
+    container_name: shopvn-telegram-bridge
+    ports:
+      - "8088:8080"
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_SERVICE_NAME: shopvn-telegram-bridge
+    # Workaround: DNS default cho api.telegram.org đôi khi trả IP bị block.
+    # Force IP cụ thể (149.154.167.220 thường accessible).
+    extra_hosts:
+      - "api.telegram.org:149.154.167.220"
+    restart: unless-stopped
+
+  # ===========================================================
+  # 12. DataOps Bot — Interactive Telegram assistant
+  # ===========================================================
+  # Long-polls Telegram getUpdates, route commands tới runbooks
+  # (zero LLM) hoặc Gemini fallback (free tier).
+  # Chia sẻ TELEGRAM_BOT_TOKEN với telegram-bridge.
+  # ===========================================================
+  dataops-bot:
+    build:
+      context: ./services/dataops_bot
+      dockerfile: Dockerfile
+    container_name: shopvn-dataops-bot
+    ports:
+      - "8090:8080"
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-1.5-flash}
+      MARQUEZ_URL: http://marquez:5000
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_SERVICE_NAME: shopvn-dataops-bot
+    extra_hosts:
+      - "api.telegram.org:149.154.167.220"
+      - "generativelanguage.googleapis.com:142.250.196.106"
+    restart: unless-stopped
+
+  # ===========================================================
+  # 13. GDPR Service — Right-to-be-forgotten cascade API
+  # ===========================================================
+  # FastAPI service implement BVDLCN Art. 16 / GDPR Art. 17.
+  # Async cascade: MySQL → Postgres warehouse → Telegram notify.
+  # ===========================================================
+  gdpr-service:
+    build:
+      context: ./services/gdpr_service
+      dockerfile: Dockerfile
+    container_name: shopvn-gdpr-service
+    ports:
+      - "8094:8080"
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_USER: root
+      MYSQL_PASSWORD: rootpass
+      MYSQL_DB: shopvn_app
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: warehouse
+      TELEGRAM_BRIDGE_URL: http://telegram-bridge:8080
+      MARQUEZ_URL: http://marquez:5000
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_SERVICE_NAME: shopvn-gdpr-service
+    depends_on:
+      mysql:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ===========================================================
+  # 15. Jaeger — Distributed tracing backend (all-in-one)
+  # ===========================================================
+  # Nhận OTLP traces từ mọi service (FastAPI + asyncpg + httpx).
+  # UI port 16686. OTLP HTTP port 4318. OTLP gRPC port 4317.
+  # ===========================================================
+  jaeger:
+    image: jaegertracing/all-in-one:1.55
+    container_name: shopvn-jaeger
+    ports:
+      - "16686:16686"   # Jaeger UI
+      - "4317:4317"     # OTLP gRPC
+      - "4318:4318"     # OTLP HTTP
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+      LOG_LEVEL: warn
+    restart: unless-stopped
+
+  # ===========================================================
+  # 14. Compliance UI — Dashboard cho DPO/auditor
+  # ===========================================================
+  # FastAPI + Jinja2. Read-only views into audit.* tables.
+  # ===========================================================
+  # ===========================================================
+  # 16. Chaos Service — Fault injection engine
+  # ===========================================================
+  # FastAPI port 8095. Tích hợp với docker socket để control containers.
+  # Mounts /var/run/docker.sock để execute experiments.
+  # ===========================================================
+  chaos-service:
+    build:
+      context: ./services/chaos_service
+      dockerfile: Dockerfile
+    container_name: shopvn-chaos-service
+    ports:
+      - "8095:8080"
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: warehouse
+      TELEGRAM_BRIDGE_URL: http://telegram-bridge:8080
+      JAEGER_URL: http://jaeger:16686
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_SERVICE_NAME: shopvn-chaos-service
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  compliance-ui:
+    build:
+      context: ./services/compliance_ui
+      dockerfile: Dockerfile
+    container_name: shopvn-compliance-ui
+    ports:
+      - "8093:8080"
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: warehouse
+      MARQUEZ_URL: http://marquez:5000
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_SERVICE_NAME: shopvn-compliance-ui
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  prometheus_data:
+  grafana_data:
+  kafka_data:
+  mysql_data:
+
+networks:
+  default:
+    name: shopvn-network

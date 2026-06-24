@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% set active = "gdpr" %}
+{% block title %}GDPR Requests · ShopVN Compliance{% endblock %}
+
+{% block content %}
+<h2>GDPR Forget Requests</h2>
+<p>{{ tickets|length }} tickets total.</p>
+
+<table>
+  <thead><tr>
+    <th>Ticket</th><th>User</th><th>Requested By</th><th>Reason</th>
+    <th>Status</th><th>Latency</th><th>Affected</th><th>Requested</th>
+  </tr></thead>
+  <tbody>
+    {% for t in tickets %}
+    <tr>
+      <td><code>{{ t.ticket_id }}</code></td>
+      <td>{{ t.user_id }}</td>
+      <td>{{ t.requested_by }}</td>
+      <td>{{ (t.reason or "")|truncate(50) }}</td>
+      <td><span class="badge {{ t.status }}">{{ t.status }}</span></td>
+      <td>
+        {% if t.status == "completed" %}
+          {{ "%.2f"|format(t.latency_seconds) }}s
+        {% else %}—{% endif %}
+      </td>
+      <td>
+        {% if t.affected_rows %}
+          {% for k, v in t.affected_rows.items() %}
+            <code>{{ k }}={{ v }}</code>
+          {% endfor %}
+        {% else %}—{% endif %}
+      </td>
+      <td>{{ t.requested_at.strftime("%Y-%m-%d %H:%M") }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

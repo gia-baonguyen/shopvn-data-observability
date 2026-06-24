@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% set active = "home" %}
+{% block title %}Overview · ShopVN Compliance{% endblock %}
+
+{% block content %}
+<h2>Overview</h2>
+
+<div class="grid">
+  <div class="card metric">
+    <div class="score-circle" style="--pct: {{ score.score }}%;">
+      <span>{{ score.score }}</span>
+    </div>
+    <div class="label">Compliance Score</div>
+  </div>
+
+  <div class="card metric">
+    <div class="value">{{ score.audit_coverage_pct }}%</div>
+    <div class="label">Audit Coverage</div>
+    <div style="margin-top: 8px; font-size: 12px; color: #8b949e;">
+      {{ score.pii_tables_with_audit }} / {{ score.pii_tables_total }} tables
+    </div>
+  </div>
+
+  <div class="card metric">
+    <div class="value" style="color: {% if score.active_violation_errors > 0 %}#f85149{% else %}#2ea043{% endif %};">
+      {{ score.active_violation_errors }}
+    </div>
+    <div class="label">Active Errors</div>
+    <div style="margin-top: 8px; font-size: 12px; color: #8b949e;">
+      + {{ score.active_violation_warns }} warnings
+    </div>
+  </div>
+
+  <div class="card metric">
+    <div class="value">{{ score.gdpr_completed }}</div>
+    <div class="label">GDPR Completed</div>
+    <div style="margin-top: 8px; font-size: 12px; color: #8b949e;">
+      {{ score.gdpr_pending }} pending
+    </div>
+  </div>
+
+  <div class="card metric">
+    <div class="value">{{ score.recent_pii_access_7d }}</div>
+    <div class="label">PII Accesses (7d)</div>
+  </div>
+</div>
+
+<h3>🚨 Recent Violations</h3>
+{% if recent_violations %}
+<table>
+  <thead><tr>
+    <th>Policy</th><th>Severity</th><th>Target</th><th>Detected</th>
+  </tr></thead>
+  <tbody>
+    {% for v in recent_violations %}
+    <tr>
+      <td><code>{{ v.policy_name }}</code></td>
+      <td><span class="badge {{ v.severity }}">{{ v.severity }}</span></td>
+      <td>{{ v.target }}</td>
+      <td>{{ v.detected_at.strftime("%Y-%m-%d %H:%M") }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<p><a href="/policy-violations">View all violations →</a></p>
+{% else %}
+<p style="color: #2ea043;">✓ No active violations</p>
+{% endif %}
+
+<h3>🗂 Recent GDPR Tickets</h3>
+{% if recent_gdpr %}
+<table>
+  <thead><tr><th>Ticket</th><th>User</th><th>Status</th><th>Requested</th></tr></thead>
+  <tbody>
+    {% for t in recent_gdpr %}
+    <tr>
+      <td><code>{{ t.ticket_id }}</code></td>
+      <td>{{ t.user_id }}</td>
+      <td><span class="badge {{ t.status }}">{{ t.status }}</span></td>
+      <td>{{ t.requested_at.strftime("%Y-%m-%d %H:%M") }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<p><a href="/gdpr-requests">View all tickets →</a></p>
+{% else %}
+<p style="color: #8b949e;">Chưa có forget request nào.</p>
+{% endif %}
+
+<h3>👀 Recent PII Accesses</h3>
+{% if recent_access %}
+<table>
+  <thead><tr>
+    <th>Time</th><th>User</th><th>Table</th><th>Op</th><th>Rows</th><th>Columns</th>
+  </tr></thead>
+  <tbody>
+    {% for a in recent_access %}
+    <tr>
+      <td>{{ a.event_time.strftime("%H:%M:%S") }}</td>
+      <td><code>{{ a.db_user }}</code></td>
+      <td>{{ a.table_fq }}</td>
+      <td>{{ a.operation }}</td>
+      <td>{{ a.row_count }}</td>
+      <td>{{ ", ".join(a.pii_columns or []) }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<p><a href="/access-audit">View full audit log →</a></p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,51 @@
+# ============================================================
+# Prometheus Configuration
+# ============================================================
+# Scrape interval = 15s (Prometheus đi lấy metrics mỗi 15 giây)
+# ============================================================
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: shopvn-local
+    env: dev
+
+# Rule files - định nghĩa alert rules
+rule_files:
+  - "rules.yml"
+
+# Alertmanager config
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - alertmanager:9093
+
+# Scrape configs - định nghĩa endpoint nào để lấy metrics
+scrape_configs:
+  # Prometheus tự monitor chính nó
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  # PostgreSQL exporter
+  - job_name: 'postgres'
+    static_configs:
+      - targets: ['postgres-exporter:9187']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'pg_.*'
+        action: keep
+
+  # CDC lag exporter — đo replication lag MySQL → PostgreSQL warehouse
+  - job_name: 'cdc-lag'
+    scrape_interval: 10s
+    static_configs:
+      - targets: ['cdc-lag-exporter:8080']
+
+  # Airflow - dùng StatsD exporter trong production thật
+  # Demo này: skip vì cần thêm setup
+  # - job_name: 'airflow'
+  #   static_configs:
+  #     - targets: ['airflow-statsd-exporter:9102']

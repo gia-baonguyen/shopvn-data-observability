@@ -1,0 +1,14 @@
+# ============================================================
+# dbt packages dependencies
+# ============================================================
+# Cài đặt: dbt deps
+# ============================================================
+
+packages:
+  # Utility macros (expression_is_true, generate_surrogate_key, ...)
+  - package: dbt-labs/dbt_utils
+    version: 1.1.1
+
+  # Expectations giống Great Expectations cho dbt
+  - package: calogica/dbt_expectations
+    version: 0.10.3

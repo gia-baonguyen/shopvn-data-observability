@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}{{ c.name }} — Contract{% endblock %}
+{% block content %}
+<div class="breadcrumb"><a href="/">Contracts</a> / <strong>{{ c.name }}</strong></div>
+
+<div class="card">
+  <h2 style="margin-top: 0;">{{ c.name }} <span class="badge">v{{ c.version }}</span></h2>
+  <p class="meta">Owner: <strong>{{ c.owner }}</strong></p>
+  {% if c.description %}<p>{{ c.description }}</p>{% endif %}
+  <div>
+    {% for tag in c.tags %}<span class="badge">{{ tag }}</span>{% endfor %}
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <h3 style="margin-top: 0;">📥 Producer</h3>
+    <p><code>{{ c.producer.system }}://{{ c.producer.database }}.{{ c.producer.table }}</code></p>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top: 0;">📤 Consumers ({{ c.consumers|length }})</h3>
+    {% for cn in c.consumers %}
+    <p>
+      <strong>{{ cn.team }}</strong> — {{ cn.purpose }}
+      {% if cn.contact %}<br><small class="meta">{{ cn.contact }}</small>{% endif %}
+    </p>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card">
+  <h3 style="margin-top: 0;">📐 Schema ({{ c.fields|length }} fields)</h3>
+  <p class="meta">PK: <code>{{ c.primary_key|join(', ') }}</code></p>
+  <table>
+    <tr><th>Field</th><th>Type</th><th>Nullable</th><th>Constraint</th><th>Description</th></tr>
+    {% for f in c.fields %}
+    <tr>
+      <td>
+        <code>{{ f.name }}</code>
+        {% if f.pii %}<span class="badge badge-pii">PII</span>{% endif %}
+      </td>
+      <td>
+        <code>{{ f.type }}</code>
+        {% if f["values"] %}<br><small class="meta">{{ f["values"]|join(' / ') }}</small>{% endif %}
+      </td>
+      <td>{% if f.nullable %}YES{% else %}<strong>NO</strong>{% endif %}</td>
+      <td>
+        {% if f.constraint %}<code>{{ f.constraint }}</code>{% endif %}
+        {% if f.references %}<br>→ <code>{{ f.references }}</code>{% endif %}
+      </td>
+      <td>{{ f.description or '' }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+
+{% if c.business_rules %}
+<div class="card">
+  <h3 style="margin-top: 0;">⚙️ Business rules ({{ c.business_rules|length }})</h3>
+  {% for br in c.business_rules %}
+  <p>
+    <span class="badge badge-{{ br.severity }}">{{ br.severity }}</span>
+    <code>{{ br.id }}</code>: {{ br.description }}
+  </p>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="grid-2">
+  <div class="card">
+    <h3 style="margin-top: 0;">⏱ SLA</h3>
+    <p>Freshness: <strong>{{ c.sla.freshness_minutes or '—' }} min</strong></p>
+    <p>Completeness: <strong>{{ c.sla.completeness_pct or '—' }}%</strong></p>
+    <p>Availability: <strong>{{ c.sla.availability_pct or '—' }}%</strong></p>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top: 0;">🗄 Retention</h3>
+    {% for k, v in c.retention.items() %}
+    <p>{{ k }}: <code>{{ v }}</code></p>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card">
+  <h3 style="margin-top: 0;">🚨 Breaking change policy</h3>
+  <p>Notice period: <strong>{{ c.breaking_changes.notice_period_days }} days</strong></p>
+  <p>Requires approval: <strong>{{ c.breaking_changes.requires_approval|join(', ') or '— (no policy)' }}</strong></p>
+</div>
+
+<div class="card">
+  <h3 style="margin-top: 0;">🔗 Related links</h3>
+  <p>
+    <a href="/api/contracts/{{ c.name }}">JSON API</a> ·
+    <a href="http://localhost:8081/subjects/shopvn.{{ c.producer.table }}-value/versions/latest" target="_blank">Schema Registry</a> ·
+    <a href="http://localhost:3030/d/shopvn-data-health" target="_blank">Grafana — data health</a>
+  </p>
+</div>
+{% endblock %}

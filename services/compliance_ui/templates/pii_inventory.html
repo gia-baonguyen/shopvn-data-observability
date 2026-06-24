@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% set active = "pii" %}
+{% block title %}PII Inventory · ShopVN Compliance{% endblock %}
+
+{% block content %}
+<h2>PII Inventory</h2>
+<p>{{ inventory|length }} columns registered.</p>
+
+<table>
+  <thead><tr>
+    <th>Schema</th><th>Table</th><th>Column</th>
+    <th>Classification</th><th>Masking</th><th>Source</th><th>Registered</th>
+  </tr></thead>
+  <tbody>
+    {% for col in inventory %}
+    <tr>
+      <td>{{ col.schema_name }}</td>
+      <td>{{ col.table_name }}</td>
+      <td><code>{{ col.column_name }}</code></td>
+      <td><span class="badge {{ col.classification }}">{{ col.classification }}</span></td>
+      <td>{{ col.masking_policy or "—" }}</td>
+      <td>{{ col.source }}</td>
+      <td>{{ col.registered_at.strftime("%Y-%m-%d") }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

@@ -1,0 +1,66 @@
+# ============================================================
+# Alert Rules cho Data Observability
+# ============================================================
+# Mỗi rule = 1 điều kiện trigger alert.
+# Khi expr = true trong "for" duration → alert fire.
+# ============================================================
+
+groups:
+  # ============================================================
+  # Group 1: Infrastructure health
+  # ============================================================
+  - name: infrastructure
+    interval: 30s
+    rules:
+      - alert: PostgresDown
+        expr: pg_up == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: data-platform
+        annotations:
+          summary: "PostgreSQL is down"
+          description: "PostgreSQL exporter cannot reach DB for {{ $value }} minutes"
+          runbook_url: "https://docs.shopvn.local/runbooks/postgres-down"
+
+      - alert: PostgresHighConnections
+        expr: pg_stat_database_numbackends > 80
+        for: 5m
+        labels:
+          severity: warning
+          team: data-platform
+        annotations:
+          summary: "PostgreSQL has high connection count"
+          description: "{{ $value }} active connections (threshold: 80)"
+
+  # ============================================================
+  # Group 2: Data quality (custom metrics)
+  # ============================================================
+  - name: data_quality
+    interval: 1m
+    rules:
+      - alert: TableRowCountAnomaly
+        expr: |
+          (
+            pg_stat_user_tables_n_live_tup{schemaname="marts"}
+            - pg_stat_user_tables_n_live_tup{schemaname="marts"} offset 1d
+          ) / pg_stat_user_tables_n_live_tup{schemaname="marts"} offset 1d
+          < -0.5
+        for: 5m
+        labels:
+          severity: warning
+          team: data-team
+        annotations:
+          summary: "Table {{ $labels.relname }} lost > 50% rows vs yesterday"
+          description: "Possible data quality issue or pipeline failure"
+
+      - alert: TableNotUpdated
+        expr: |
+          time() - pg_stat_user_tables_last_analyze{schemaname="marts"} > 86400
+        for: 10m
+        labels:
+          severity: critical
+          team: data-team
+        annotations:
+          summary: "Mart table {{ $labels.relname }} stale > 24h"
+          description: "Data freshness SLA violated"

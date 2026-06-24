@@ -1,0 +1,157 @@
+# ============================================================
+# Data Contracts CI
+# ============================================================
+# Trigger trên PR ảnh hưởng:
+#   - contracts/*.yml (contract definitions)
+#   - tools/contracts/** (validator/diff tools)
+#   - mysql/init/** (schema drift check)
+#
+# Jobs:
+#   1. validate   — YAML lint + JSON schema validate
+#   2. diff       — So sánh từng contract changed vs main → comment PR
+#   3. notify     — Telegram alert nếu breaking change
+# ============================================================
+
+name: Data Contracts CI
+
+on:
+  pull_request:
+    paths:
+      - 'contracts/**'
+      - 'tools/contracts/**'
+      - 'mysql/init/**'
+      - '.github/workflows/contracts-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'contracts/**'
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  validate:
+    name: Validate contracts (YAML schema)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # need full history for diff
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install deps
+        run: |
+          pip install pyyaml jsonschema pytest pymysql
+
+      - name: Run unit tests
+        run: python -m pytest tools/contracts/tests/ -v
+
+      - name: Validate all contracts (skip MySQL — CI không có DB)
+        run: |
+          python -m tools.contracts.validate --all --skip-mysql --skip-registry
+
+  diff:
+    name: Breaking change detection
+    runs-on: ubuntu-latest
+    needs: validate
+    if: github.event_name == 'pull_request'
+    steps:
+      - name: Checkout PR
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install deps
+        run: pip install pyyaml jsonschema
+
+      - name: Determine changed contracts
+        id: changed
+        run: |
+          BASE_REF="${{ github.event.pull_request.base.sha }}"
+          CHANGED=$(git diff --name-only "$BASE_REF" HEAD -- 'contracts/*.contract.yml' || true)
+          echo "files<<EOF" >> $GITHUB_OUTPUT
+          echo "$CHANGED" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+          echo "Changed contracts:"
+          echo "$CHANGED"
+
+      - name: Run diff for each changed contract
+        id: diffstep
+        run: |
+          BASE_REF="${{ github.event.pull_request.base.sha }}"
+          REPORT_FILE=$GITHUB_STEP_SUMMARY
+          BREAKING_COUNT=0
+          : > /tmp/diff_report.md
+          echo "## 📋 Contract diff results" >> /tmp/diff_report.md
+          while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            echo "" >> /tmp/diff_report.md
+            echo "### \`$f\`" >> /tmp/diff_report.md
+            echo '```' >> /tmp/diff_report.md
+            if python -m tools.contracts.diff "$f@$BASE_REF" "$f@HEAD" 2>&1 >> /tmp/diff_report.md; then
+              echo "" >> /tmp/diff_report.md
+            else
+              BREAKING_COUNT=$((BREAKING_COUNT + 1))
+            fi
+            echo '```' >> /tmp/diff_report.md
+          done <<< "${{ steps.changed.outputs.files }}"
+          cat /tmp/diff_report.md >> $REPORT_FILE
+          echo "breaking_count=$BREAKING_COUNT" >> $GITHUB_OUTPUT
+
+      - name: Comment PR with diff report
+        if: always()
+        uses: marocchino/sticky-pull-request-comment@v2
+        with:
+          header: contract-diff
+          path: /tmp/diff_report.md
+
+      - name: Fail if breaking changes
+        if: steps.diffstep.outputs.breaking_count != '0'
+        run: |
+          echo "::error::Breaking changes detected. Approvers required."
+          exit 1
+
+  notify-telegram:
+    name: Telegram notify
+    runs-on: ubuntu-latest
+    needs: diff
+    if: always() && github.event_name == 'pull_request'
+    steps:
+      - name: Send notification (if Telegram secrets configured)
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          DIFF_STATUS: ${{ needs.diff.result }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ]; then
+            echo "Telegram secrets not configured — skip notification"
+            exit 0
+          fi
+          ICON="✅"
+          [ "$DIFF_STATUS" = "failure" ] && ICON="🚨"
+          MSG="${ICON} <b>Contracts PR #${PR_NUM}</b>%0A%0A"
+          MSG="${MSG}<b>Title:</b> ${PR_TITLE}%0A"
+          MSG="${MSG}<b>Author:</b> ${PR_AUTHOR}%0A"
+          MSG="${MSG}<b>Diff status:</b> ${DIFF_STATUS}%0A%0A"
+          MSG="${MSG}<a href=\"${PR_URL}\">Open PR</a>"
+          curl -s -X POST \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d "chat_id=${TELEGRAM_CHAT_ID}" \
+            -d "text=${MSG}" \
+            -d "parse_mode=HTML" \
+            -d "disable_web_page_preview=true"

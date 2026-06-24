@@ -1,0 +1,20 @@
+# ============================================================
+# dbt Profiles: Kết nối tới warehouse
+# ============================================================
+# File này có thể đặt ở ~/.dbt/profiles.yml hoặc cùng project.
+# Trong container, đặt cùng project với DBT_PROFILES_DIR.
+# ============================================================
+
+shopvn:
+  target: dev
+  outputs:
+    dev:
+      type: postgres
+      host: postgres        # tên service trong docker-compose
+      port: 5432
+      user: postgres
+      password: postgres
+      dbname: warehouse
+      schema: marts         # default schema (sẽ override theo model)
+      threads: 4
+      keepalives_idle: 0

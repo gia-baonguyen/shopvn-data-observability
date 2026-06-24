@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shopvn.local/contracts/schema/v1",
+  "title": "ShopVN Data Contract",
+  "description": "JSON Schema cho ShopVN Data Contracts v1 — single source of truth cho mỗi entity.",
+  "type": "object",
+  "required": ["apiVersion", "kind", "metadata", "producer", "schema"],
+  "properties": {
+    "apiVersion": {
+      "type": "string",
+      "enum": ["shopvn/v1"]
+    },
+    "kind": {
+      "type": "string",
+      "enum": ["DataContract"]
+    },
+    "metadata": {
+      "type": "object",
+      "required": ["name", "version", "owner"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Tên contract (lowercase, snake_case). Khớp tên bảng MySQL."
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+\\.\\d+$",
+          "description": "Semver MAJOR.MINOR.PATCH. MAJOR bump = breaking change."
+        },
+        "owner": {
+          "type": "string",
+          "description": "Team chịu trách nhiệm producer (vd: backend-team, ops-team)."
+        },
+        "description": {"type": "string"},
+        "tags": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "producer": {
+      "type": "object",
+      "required": ["system", "database", "table"],
+      "properties": {
+        "system": {"type": "string", "enum": ["mysql", "postgres", "kafka", "api"]},
+        "database": {"type": "string"},
+        "table": {"type": "string"}
+      }
+    },
+    "consumers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["team", "purpose"],
+        "properties": {
+          "team": {"type": "string"},
+          "purpose": {"type": "string"},
+          "contact": {"type": "string"}
+        }
+      }
+    },
+    "schema": {
+      "type": "object",
+      "required": ["primary_key", "fields"],
+      "properties": {
+        "primary_key": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string"}
+        },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["name", "type"],
+            "properties": {
+              "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+              "type": {
+                "type": "string",
+                "description": "Type: int, bigint, smallint, decimal(P,S), varchar(N), text, timestamp, date, boolean, enum, json"
+              },
+              "nullable": {"type": "boolean", "default": true},
+              "values": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Bắt buộc nếu type=enum."
+              },
+              "references": {
+                "type": "string",
+                "pattern": "^[a-z_]+\\.[a-z_]+$",
+                "description": "Foreign key dạng 'table.column'."
+              },
+              "constraint": {
+                "type": "string",
+                "description": "Constraint mở rộng dạng SQL expression (vd: '> 0', 'LENGTH() <= 20')."
+              },
+              "description": {"type": "string"},
+              "pii": {
+                "type": "boolean",
+                "default": false,
+                "description": "True nếu là PII (email, phone, CCCD...)"
+              },
+              "classification": {
+                "type": "string",
+                "enum": ["public", "internal", "confidential", "restricted"],
+                "default": "internal",
+                "description": "Data classification level. Xem governance/CLASSIFICATIONS.md"
+              },
+              "masking_policy": {
+                "type": "string",
+                "enum": ["none", "partial", "hash", "full"],
+                "default": "none",
+                "description": "Masking strategy cho non-privileged roles."
+              },
+              "semantic": {
+                "type": "string",
+                "description": "Ngữ nghĩa (vd: 'VND currency', 'ISO 3166 country code')."
+              }
+            }
+          }
+        }
+      }
+    },
+    "business_rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "description", "severity"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^br_\\d{3}$"},
+          "description": {"type": "string"},
+          "severity": {"type": "string", "enum": ["error", "warn", "info"]},
+          "sql": {"type": "string", "description": "Tuỳ chọn — SQL check (return 0 rows = pass)."}
+        }
+      }
+    },
+    "sla": {
+      "type": "object",
+      "properties": {
+        "freshness_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Max minutes giữa producer commit và warehouse arrival."
+        },
+        "completeness_pct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Tỷ lệ rows warehouse / rows OLTP (target)."
+        },
+        "availability_pct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        }
+      }
+    },
+    "retention": {
+      "type": "object",
+      "properties": {
+        "oltp": {"type": "string"},
+        "kafka": {"type": "string"},
+        "warehouse_raw": {"type": "string"},
+        "warehouse_marts": {"type": "string"}
+      }
+    },
+    "breaking_changes": {
+      "type": "object",
+      "properties": {
+        "notice_period_days": {"type": "integer", "minimum": 0, "default": 30},
+        "requires_approval": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Danh sách team/người phải approve trước khi merge breaking change."
+        }
+      }
+    }
+  }
+}

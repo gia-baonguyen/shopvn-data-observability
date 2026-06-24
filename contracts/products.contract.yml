@@ -1,0 +1,87 @@
+apiVersion: shopvn/v1
+kind: DataContract
+
+metadata:
+  name: products
+  version: 1.0.0
+  owner: catalog-team
+  description: |
+    Products catalog — danh sách SKU bán trên ShopVN.
+    Price + stock có thể update real-time (chú ý CDC throughput).
+  tags: [oltp, source-of-truth, catalog]
+
+producer:
+  system: mysql
+  database: shopvn_app
+  table: products
+
+consumers:
+  - team: data-team
+    purpose: Warehouse + analytics
+    contact: data-team@shopvn.local
+  - team: ml-team
+    purpose: Recommendation engine, demand forecasting
+    contact: ml-team@shopvn.local
+  - team: ops-team
+    purpose: Inventory management dashboards
+    contact: ops@shopvn.local
+
+schema:
+  primary_key: [product_id]
+  fields:
+    - name: product_id
+      type: int
+      nullable: false
+
+    - name: name
+      type: varchar(255)
+      nullable: false
+      description: Tên hiển thị (có thể chứa Unicode)
+
+    - name: category
+      type: enum
+      nullable: false
+      values: [electronics, fashion, home, beauty, sports, books, toys, grocery]
+
+    - name: price
+      type: decimal(12,2)
+      nullable: false
+      constraint: "> 0"
+      semantic: VND base price (chưa discount)
+
+    - name: stock
+      type: int
+      nullable: false
+      constraint: ">= 0"
+      description: Inventory hiện tại
+
+    - name: created_at
+      type: timestamp
+      nullable: false
+
+    - name: updated_at
+      type: timestamp
+      nullable: false
+
+business_rules:
+  - id: br_001
+    description: "Price thay đổi >50% so với lần trước → cần manual approval"
+    severity: warn
+  - id: br_002
+    description: "Stock = 0 → tự động flag 'out_of_stock' trong marts"
+    severity: info
+
+sla:
+  freshness_minutes: 1
+  completeness_pct: 99.99
+  availability_pct: 99.99
+
+retention:
+  oltp: indefinite
+  kafka: "7d"
+  warehouse_raw: "365d"
+  warehouse_marts: indefinite
+
+breaking_changes:
+  notice_period_days: 30
+  requires_approval: [data-team-lead, ml-team-lead, ops-team-lead]

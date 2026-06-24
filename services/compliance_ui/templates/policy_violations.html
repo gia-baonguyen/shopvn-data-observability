@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% set active = "policy" %}
+{% block title %}Policy Violations · ShopVN Compliance{% endblock %}
+
+{% block content %}
+<h2>Policy Violations</h2>
+<p>{{ violations|selectattr("resolved", "false")|list|length }} active /
+   {{ violations|length }} total.</p>
+
+<table>
+  <thead><tr>
+    <th>#</th><th>Detected</th><th>Policy</th><th>Severity</th>
+    <th>Target</th><th>Description</th><th>Status</th>
+  </tr></thead>
+  <tbody>
+    {% for v in violations %}
+    <tr style="{% if not v.resolved %}{% else %}opacity: 0.4;{% endif %}">
+      <td>{{ v.violation_id }}</td>
+      <td>{{ v.detected_at.strftime("%Y-%m-%d %H:%M") }}</td>
+      <td><code>{{ v.policy_name }}</code></td>
+      <td><span class="badge {{ v.severity }}">{{ v.severity }}</span></td>
+      <td><code style="font-size: 11px;">{{ v.target }}</code></td>
+      <td>{{ (v.description or "")|truncate(120) }}</td>
+      <td>
+        {% if v.resolved %}
+          <span class="badge completed">resolved</span>
+          <div style="font-size: 11px; color: #6e7681;">{{ v.resolved_by }}</div>
+        {% else %}
+          <span class="badge error">active</span>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

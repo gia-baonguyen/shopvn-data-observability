@@ -1,0 +1,55 @@
+# ============================================================
+# Tests + docs cho marts models
+# ============================================================
+
+version: 2
+
+models:
+  - name: dim_users
+    description: "User dimension với lifetime stats"
+    columns:
+      - name: user_id
+        tests:
+          - unique
+          - not_null
+      - name: lifecycle_stage
+        tests:
+          - accepted_values:
+              values: ['never_purchased', 'active', 'at_risk', 'churned']
+      - name: lifetime_value
+        tests:
+          - not_null
+          # Custom test: lifetime_value >= 0
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+
+  - name: fct_orders
+    description: "Fact table orders với enrichment"
+    columns:
+      - name: order_id
+        tests:
+          - unique
+          - not_null
+      - name: amount
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: "> 0"
+      - name: is_successful
+        tests:
+          - not_null
+
+  - name: mart_revenue_daily
+    description: "Daily revenue aggregated by country/tier/category"
+    columns:
+      - name: order_date
+        tests:
+          - not_null
+      - name: revenue
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: "> 0"
+      - name: total_orders
+        tests:
+          - not_null

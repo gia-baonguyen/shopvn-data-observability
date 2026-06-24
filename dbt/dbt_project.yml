@@ -1,0 +1,34 @@
+# ============================================================
+# dbt Project: shopvn_analytics
+# ============================================================
+# File config chính của dbt project.
+# Định nghĩa: tên project, paths, materialization defaults.
+# ============================================================
+
+name: 'shopvn_analytics'
+version: '1.0.0'
+config-version: 2
+
+profile: 'shopvn'
+
+# Paths
+model-paths: ["models"]
+analysis-paths: ["analyses"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+# Materialization defaults theo layer
+models:
+  shopvn_analytics:
+    staging:
+      +materialized: view       # staging: nhẹ, view OK
+      +schema: staging
+    marts:
+      +materialized: table      # marts: dùng nhiều, table tốt hơn
+      +schema: marts

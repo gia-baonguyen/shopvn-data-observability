@@ -1,0 +1,16 @@
+# ============================================================
+# Auto-load dashboards trong Grafana
+# ============================================================
+
+apiVersion: 1
+
+providers:
+  - name: 'shopvn-dashboards'
+    orgId: 1
+    folder: 'ShopVN'
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards

@@ -1,0 +1,56 @@
+# ============================================================
+# Daily Checkpoint — chạy 3 suites trên 3 bảng
+# ============================================================
+# Chạy: great_expectations checkpoint run daily_checkpoint
+# Hoặc qua Python: great_expectations/runner.py
+# ============================================================
+
+name: daily_checkpoint
+config_version: 1.0
+template_name:
+module_name: great_expectations.checkpoint
+class_name: Checkpoint
+run_name_template: "%Y%m%d-%H%M%S-daily-checkpoint"
+
+validations:
+  # === 1. Validate raw.raw_orders (từ batch ETL) ===
+  - batch_request:
+      datasource_name: warehouse_postgres
+      data_connector_name: default_inferred_data_connector
+      data_asset_name: raw.raw_orders
+      data_connector_query:
+        index: -1
+    expectation_suite_name: stg_orders_suite
+
+  # === 2. Validate raw.raw_users (từ batch ETL) ===
+  - batch_request:
+      datasource_name: warehouse_postgres
+      data_connector_name: default_inferred_data_connector
+      data_asset_name: raw.raw_users
+      data_connector_query:
+        index: -1
+    expectation_suite_name: stg_users_suite
+
+  # === 3. Validate raw.raw_events (từ Kafka stream) ===
+  - batch_request:
+      datasource_name: warehouse_postgres
+      data_connector_name: default_inferred_data_connector
+      data_asset_name: raw.raw_events
+      data_connector_query:
+        index: -1
+    expectation_suite_name: raw_events_suite
+
+action_list:
+  - name: store_validation_result
+    action:
+      class_name: StoreValidationResultAction
+  - name: store_evaluation_params
+    action:
+      class_name: StoreEvaluationParametersAction
+  - name: update_data_docs
+    action:
+      class_name: UpdateDataDocsAction
+      site_names: []
+
+evaluation_parameters: {}
+runtime_configuration: {}

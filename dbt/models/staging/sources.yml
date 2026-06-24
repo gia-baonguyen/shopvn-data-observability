@@ -1,0 +1,179 @@
+# ============================================================
+# AUTO-GENERATED từ contracts/ — DO NOT EDIT TRỰC TIẾP!
+# ============================================================
+# Sửa file này → tự động bị overwrite ở `make contracts-generate`.
+# Để thay đổi schema: sửa contracts/<entity>.contract.yml.
+#
+# Sinh ra bởi: python -m tools.contracts.generate_dbt_sources
+# ============================================================
+
+version: 2
+sources:
+- name: raw
+  schema: raw
+  database: warehouse
+  description: Raw layer — replicated from MySQL OLTP via Debezium CDC. Auto-generated
+    từ contracts/.
+  tables:
+  - name: raw_orders
+    description: 'Auto-generated từ contract `orders` v1.0.0 (owner: backend-team)'
+    freshness:
+      warn_after:
+        count: 1
+        period: hour
+      error_after:
+        count: 4
+        period: hour
+    loaded_at_field: ingested_at
+    columns:
+    - name: order_id
+      description: Auto-increment PK
+      tests:
+      - unique
+      - not_null
+    - name: user_id
+      description: FK tới users (buyer)
+      tests:
+      - not_null
+      - relationships:
+          to: source('raw', 'raw_users')
+          field: user_id
+    - name: product_id
+      tests:
+      - not_null
+      - relationships:
+          to: source('raw', 'raw_products')
+          field: product_id
+    - name: quantity
+      description: Số lượng đơn vị mua
+      tests:
+      - not_null
+    - name: amount
+      tests:
+      - not_null
+    - name: status
+      description: Trạng thái đơn (state machine)
+      tests:
+      - not_null
+      - accepted_values:
+          values:
+          - pending
+          - paid
+          - shipped
+          - delivered
+          - cancelled
+    - name: payment_method
+      tests:
+      - not_null
+      - accepted_values:
+          values:
+          - cod
+          - momo
+          - zalopay
+          - credit_card
+          - bank_transfer
+    - name: created_at
+      description: Thời điểm đơn được tạo
+      tests:
+      - not_null
+    - name: updated_at
+      description: Thời điểm cập nhật cuối (status change, etc.)
+      tests:
+      - not_null
+  - name: raw_products
+    description: 'Auto-generated từ contract `products` v1.0.0 (owner: catalog-team)'
+    freshness:
+      warn_after:
+        count: 1
+        period: hour
+      error_after:
+        count: 4
+        period: hour
+    loaded_at_field: ingested_at
+    columns:
+    - name: product_id
+      tests:
+      - unique
+      - not_null
+    - name: name
+      description: Tên hiển thị (có thể chứa Unicode)
+      tests:
+      - not_null
+    - name: category
+      tests:
+      - not_null
+      - accepted_values:
+          values:
+          - electronics
+          - fashion
+          - home
+          - beauty
+          - sports
+          - books
+          - toys
+          - grocery
+    - name: price
+      tests:
+      - not_null
+    - name: stock
+      description: Inventory hiện tại
+      tests:
+      - not_null
+    - name: created_at
+      tests:
+      - not_null
+    - name: updated_at
+      tests:
+      - not_null
+  - name: raw_users
+    description: 'Auto-generated từ contract `users` v1.0.0 (owner: backend-team)'
+    freshness:
+      warn_after:
+        count: 1
+        period: hour
+      error_after:
+        count: 4
+        period: hour
+    loaded_at_field: ingested_at
+    columns:
+    - name: user_id
+      description: Auto-increment PK
+      tests:
+      - unique
+      - not_null
+    - name: email
+      description: Unique business identifier
+      tests:
+      - not_null
+    - name: full_name
+      description: Tên hiển thị (có thể chứa Unicode tiếng Việt)
+      tests:
+      - not_null
+    - name: phone
+    - name: country
+      tests:
+      - not_null
+      - accepted_values:
+          values:
+          - VN
+          - TH
+          - SG
+          - MY
+          - ID
+          - PH
+    - name: tier
+      description: Customer loyalty tier (auto-upgraded by ML)
+      tests:
+      - not_null
+      - accepted_values:
+          values:
+          - bronze
+          - silver
+          - gold
+          - platinum
+    - name: created_at
+      tests:
+      - not_null
+    - name: updated_at
+      tests:
+      - not_null

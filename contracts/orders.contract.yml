@@ -1,0 +1,107 @@
+apiVersion: shopvn/v1
+kind: DataContract
+
+metadata:
+  name: orders
+  version: 1.0.0
+  owner: backend-team
+  description: |
+    Orders entity từ ShopVN app — source of truth cho mọi giao dịch.
+    Mỗi row đại diện cho 1 đơn hàng của 1 user mua 1 product.
+  tags: [oltp, source-of-truth, transactional]
+
+producer:
+  system: mysql
+  database: shopvn_app
+  table: orders
+
+consumers:
+  - team: data-team
+    purpose: Warehouse ingestion via CDC (Debezium → Kafka → raw.raw_orders)
+    contact: data-team@shopvn.local
+  - team: ml-team
+    purpose: Churn prediction + recommendation features
+    contact: ml-team@shopvn.local
+  - team: finance-team
+    purpose: Revenue reporting, tax filings
+    contact: finance@shopvn.local
+
+schema:
+  primary_key: [order_id]
+  fields:
+    - name: order_id
+      type: int
+      nullable: false
+      description: Auto-increment PK
+
+    - name: user_id
+      type: int
+      nullable: false
+      references: users.user_id
+      description: FK tới users (buyer)
+
+    - name: product_id
+      type: int
+      nullable: false
+      references: products.product_id
+
+    - name: quantity
+      type: int
+      nullable: false
+      constraint: "> 0"
+      description: Số lượng đơn vị mua
+
+    - name: amount
+      type: decimal(12,2)
+      nullable: false
+      constraint: "> 0"
+      semantic: VND currency (gross of tax, exclusive of shipping)
+
+    - name: status
+      type: enum
+      nullable: false
+      values: [pending, paid, shipped, delivered, cancelled]
+      description: Trạng thái đơn (state machine)
+
+    - name: payment_method
+      type: enum
+      nullable: false
+      values: [cod, momo, zalopay, credit_card, bank_transfer]
+
+    - name: created_at
+      type: timestamp
+      nullable: false
+      description: Thời điểm đơn được tạo
+
+    - name: updated_at
+      type: timestamp
+      nullable: false
+      description: Thời điểm cập nhật cuối (status change, etc.)
+
+business_rules:
+  - id: br_001
+    description: "Cancelled orders không thể chuyển sang trạng thái 'paid' hoặc 'shipped'"
+    severity: error
+  - id: br_002
+    description: "Amount phải >= quantity × 1000 VND (giả định giá tối thiểu)"
+    severity: warn
+    sql: |
+      SELECT COUNT(*) FROM orders WHERE amount < quantity * 1000
+  - id: br_003
+    description: "Mỗi user không quá 100 đơn 'pending' cùng lúc (chống spam)"
+    severity: warn
+
+sla:
+  freshness_minutes: 5
+  completeness_pct: 99.9
+  availability_pct: 99.95
+
+retention:
+  oltp: indefinite
+  kafka: "7d"
+  warehouse_raw: "365d"
+  warehouse_marts: indefinite
+
+breaking_changes:
+  notice_period_days: 30
+  requires_approval: [data-team-lead, ml-team-lead]

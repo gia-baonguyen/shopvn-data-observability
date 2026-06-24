@@ -1,0 +1,26 @@
+apiVersion: shopvn-gov/v1
+kind: Policy
+metadata:
+  name: gdpr-staleness
+  description: |
+    GDPR forget request không được pending > 72 giờ (theo BVDLCN Art. 16
+    yêu cầu xử lý "không quá 72 giờ").
+
+severity: error
+applies_to: gdpr_requests
+enabled: true
+
+rule:
+  type: ticket_sla
+  source: audit.gdpr_log
+  condition: status IN ('pending', 'in_progress')
+  max_age_hours: 72
+
+violation_message: |
+  GDPR ticket `{ticket_id}` (user_id={user_id}) đã pending {age_hours}h,
+  vượt SLA 72h. User có quyền khiếu nại tới Bộ TT&TT.
+
+remediation: |
+  1. Check GDPR service log: docker logs shopvn-gdpr-service
+  2. Manually trigger cascade nếu service down
+  3. Liên hệ DPO: dpo@shopvn.local

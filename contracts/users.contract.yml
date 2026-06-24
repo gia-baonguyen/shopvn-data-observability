@@ -1,0 +1,108 @@
+apiVersion: shopvn/v1
+kind: DataContract
+
+metadata:
+  name: users
+  version: 1.0.0
+  owner: backend-team
+  description: |
+    Users entity — buyer accounts trên ShopVN platform.
+    Chứa PII (email, phone) — phải tuân thủ Luật BVDLCN 2023.
+  tags: [oltp, source-of-truth, contains-pii]
+
+producer:
+  system: mysql
+  database: shopvn_app
+  table: users
+
+consumers:
+  - team: data-team
+    purpose: Warehouse ingestion + customer 360
+    contact: data-team@shopvn.local
+  - team: marketing-team
+    purpose: Campaign segmentation, email targeting
+    contact: marketing@shopvn.local
+  - team: support-team
+    purpose: Customer service lookups
+    contact: support@shopvn.local
+
+schema:
+  primary_key: [user_id]
+  fields:
+    - name: user_id
+      type: int
+      nullable: false
+      description: Auto-increment PK
+
+    - name: email
+      type: varchar(255)
+      nullable: false
+      pii: true
+      classification: confidential
+      masking_policy: partial
+      semantic: Email address (RFC 5322)
+      description: Unique business identifier
+
+    - name: full_name
+      type: varchar(255)
+      nullable: false
+      pii: true
+      classification: confidential
+      masking_policy: partial
+      description: Tên hiển thị (có thể chứa Unicode tiếng Việt)
+
+    - name: phone
+      type: varchar(15)
+      nullable: true
+      pii: true
+      classification: confidential
+      masking_policy: partial
+      semantic: VN phone (+84 prefix hoặc 0xxx, 10 chữ số)
+
+    - name: country
+      type: enum
+      nullable: false
+      classification: public
+      values: [VN, TH, SG, MY, ID, PH]
+      semantic: ISO 3166 country code (limited to SEA region)
+
+    - name: tier
+      type: enum
+      nullable: false
+      classification: internal
+      values: [bronze, silver, gold, platinum]
+      description: Customer loyalty tier (auto-upgraded by ML)
+
+    - name: created_at
+      type: timestamp
+      nullable: false
+
+    - name: updated_at
+      type: timestamp
+      nullable: false
+
+business_rules:
+  - id: br_001
+    description: "Email phải unique trên toàn hệ thống (enforced by DB)"
+    severity: error
+  - id: br_002
+    description: "Phone phải hợp lệ format VN nếu không null"
+    severity: warn
+  - id: br_003
+    description: "Tier 'platinum' chỉ được set bởi ML scoring job, không phải manual"
+    severity: info
+
+sla:
+  freshness_minutes: 5
+  completeness_pct: 99.9
+  availability_pct: 99.95
+
+retention:
+  oltp: indefinite
+  kafka: "7d"
+  warehouse_raw: "365d"
+  warehouse_marts: indefinite
+
+breaking_changes:
+  notice_period_days: 60
+  requires_approval: [data-team-lead, marketing-team-lead, dpo]
